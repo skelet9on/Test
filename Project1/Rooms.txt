@@ -1,0 +1,8 @@
+[ROOM]
+MyRoom
+0
+8
+0
+1
+skelet9on
+test

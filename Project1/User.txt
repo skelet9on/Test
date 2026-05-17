@@ -1,0 +1,2 @@
+struct: username; id; LANcode; hostid
+Test_User123; #1234abcd#; NULL; NULL
