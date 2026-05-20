@@ -133,14 +133,9 @@ void CreateRoom(HWND hwnd)
 
     room.type = ServerType::Local;
 
-    chatRooms.push_back(room);
     SendToServer(
         "CREATE_ROOM|" +
         roomName);
-
-    SaveRooms();
-
-    RefreshRoomList();
 }
 
 void DeleteCurrentRoom()
@@ -148,9 +143,9 @@ void DeleteCurrentRoom()
     if (selectedRoom < 0)
         return;
 
-    chatRooms.erase(
-        chatRooms.begin() +
-        selectedRoom);
+    SendToServer(
+        "DELETE_ROOM|" +
+        chatRooms[selectedRoom].roomName);
 
     selectedRoom = -1;
 

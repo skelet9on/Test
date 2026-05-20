@@ -12,6 +12,9 @@
 
 #include <Windows.h>
 
+#include <gdiplus.h>
+#pragma comment(lib, "gdiplus.lib")
+
 #define ID_EXIT 301
 
 #define IDC_ROOM_LIST      2001
@@ -55,6 +58,68 @@ LRESULT CALLBACK WindowProc(
     {
         switch (LOWORD(wParam))
         {
+        case MENU_HOME:
+			g_appState.currentPage =
+				AppPage::Home;
+
+            InvalidateRect(hwnd, nullptr, TRUE);
+
+            UpdateWindow(hwnd);
+
+			SetFocus(hwnd);
+
+            break;
+        case MENU_SETTINGS:
+			g_appState.currentPage =
+				AppPage::Settings;
+
+            InvalidateRect(hwnd, nullptr, TRUE);
+
+            UpdateWindow(hwnd);
+
+            SetFocus(hwnd);
+
+            break;
+		case MENU_SERVERS:
+			g_appState.currentPage =
+				AppPage::Servers;
+
+			RefreshRoomList();
+            RefreshChatMessages();
+
+            InvalidateRect(hwnd, nullptr, TRUE);
+
+            UpdateWindow(hwnd);
+
+            SetFocus(hwnd);
+
+			break;
+		case MENU_HELP_HOST:
+		{
+			MessageBox(
+				hwnd,
+				L"1. Start Server_Manager.exe\n"
+				L"2. Open port 5400\n"
+                L"3. Connect using server's host IP",
+                L"Hosting Help",
+				MB_OK);
+			break;
+		}
+		case MENU_HELP_ABOUT:
+		{
+			MessageBox(
+				hwnd,
+				L"LAN Chat Project\n"
+				L"Win32 + TCP",
+				L"About Yellr",
+				MB_OK);
+			break;
+		}
+		case MENU_EXIT:
+        {
+            PostQuitMessage(0);
+            break;
+        }
         case ID_EXIT:
         {
             DispatchUICommand(
@@ -152,13 +217,9 @@ LRESULT CALLBACK WindowProc(
                         .username;
 
                     msg.text = text;
-
-                    chatRooms[selectedRoom]
-                        .messages
-                            .push_back(msg);
                     SendToServer(
                         "MSG|" +
-                        msg.sender +
+						chatRooms[selectedRoom].roomName +
                         "|" +
                         msg.text);
 
@@ -167,10 +228,6 @@ LRESULT CALLBACK WindowProc(
                             hwnd,
                             IDC_CHAT_INPUT),
                         L"");
-
-                    RefreshChatMessages();
-
-                    SaveRooms();
                 }
             }
 
@@ -480,7 +537,7 @@ int RunWIN32App()
         CreateWindowExW(
             0,
             CLASS_NAME,
-            L"My Win32 Chat App",
+            L"Yellr V 1.0.6",
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -498,6 +555,8 @@ int RunWIN32App()
 
     InitializeServerPage(hwnd);
 
+	CreateMainMenu(hwnd);
+
     ShowWindow(
         hwnd,
         SW_SHOW);
@@ -505,6 +564,7 @@ int RunWIN32App()
     UpdateWindow(hwnd);
 
     MSG msg{};
+
 
     while (GetMessage(
         &msg,
@@ -517,5 +577,4 @@ int RunWIN32App()
         DispatchMessage(&msg);
     }
 
-    return (int)msg.wParam;
 }

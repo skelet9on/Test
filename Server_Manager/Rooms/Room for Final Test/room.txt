@@ -1,0 +1,3 @@
+NAME=Room for Final Test
+HOST_IP=127.0.0.1
+MAX_USERS=8

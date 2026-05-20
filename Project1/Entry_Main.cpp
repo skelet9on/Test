@@ -1,4 +1,5 @@
 #include "Platform.hpp"
+#include "AppState.hpp"
 #include "UI_Handle.hpp"
 #include "Windows_window.hpp"
 #include "Config.hpp"

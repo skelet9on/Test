@@ -104,6 +104,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -135,6 +136,7 @@
     <ClCompile Include="Entry_Main.cpp" />
     <ClCompile Include="InputDialog.cpp" />
     <ClCompile Include="LAN_Server.cpp" />
+    <ClCompile Include="MenuBar.cpp" />
     <ClCompile Include="Network.cpp" />
     <ClCompile Include="Page_Home.cpp" />
     <ClCompile Include="Page_Servers.cpp" />
@@ -154,6 +156,7 @@
     <ClInclude Include="Handle_User.hpp" />
     <ClInclude Include="InputDialog.hpp" />
     <ClInclude Include="LAN_Server.hpp" />
+    <ClInclude Include="MenuBar.hpp" />
     <ClInclude Include="Network.hpp" />
     <ClInclude Include="OSHandle.hpp" />
     <ClInclude Include="Page_Home.hpp" />

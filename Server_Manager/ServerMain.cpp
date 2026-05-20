@@ -9,12 +9,26 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <mutex>
 
 #pragma comment(lib, "ws2_32.lib")
 
 namespace fs = std::filesystem;
 
-std::vector<SOCKET> clients;
+struct ClientData
+{
+    SOCKET socket;
+
+    std::string username;
+
+    std::string ip;
+
+    int uniqueId = 0;
+};
+
+std::vector<ClientData> clients;
+
+std::mutex clientsMutex;
 
 SOCKET g_serverSocket = INVALID_SOCKET;
 
@@ -22,18 +36,73 @@ std::atomic<bool> g_serverRunning = false;
 
 std::atomic<bool> g_programRunning = true;
 
+int g_nextClientId = 1;
+
 const std::string ROOM_FOLDER = "Rooms/";
 
 void Broadcast(const std::string& msg)
 {
-    for (SOCKET client : clients)
+    std::lock_guard<std::mutex> lock(clientsMutex);
+
+    std::string finalMsg =
+        msg + "\n";
+
+    for (auto& client : clients)
     {
         send(
-            client,
-            msg.c_str(),
-            (int)msg.size(),
+            client.socket,
+            finalMsg.c_str(),
+            (int)finalMsg.size(),
             0);
     }
+}
+
+ClientData* FindClient(SOCKET socket)
+{
+    for (auto& client : clients)
+    {
+        if (client.socket == socket)
+        {
+            return &client;
+        }
+    }
+
+    return nullptr;
+}
+
+std::string MakeUniqueUsername(
+    const std::string& baseName)
+{
+    int count = 1;
+
+    std::string finalName =
+        baseName;
+
+    bool unique = false;
+
+    while (!unique)
+    {
+        unique = true;
+
+        for (const auto& client : clients)
+        {
+            if (client.username == finalName)
+            {
+                unique = false;
+
+                count++;
+
+                finalName =
+                    baseName +
+                    "#" +
+                    std::to_string(count);
+
+                break;
+            }
+        }
+    }
+
+    return finalName;
 }
 
 void EnsureRoomFolder()
@@ -59,7 +128,6 @@ void CreateRoomFiles(
 
     fs::create_directory(roomPath);
 
-    // ROOM INFO
     std::ofstream roomFile(
         roomPath + "/room.txt");
 
@@ -74,7 +142,6 @@ void CreateRoomFiles(
 
     roomFile.close();
 
-    // EMPTY MESSAGE FILE
     std::ofstream messages(
         roomPath + "/messages.txt");
 
@@ -86,61 +153,20 @@ void CreateRoomFiles(
         << "\n";
 }
 
-std::string GetRoomHostIP(
+void DeleteRoomFiles(
     const std::string& roomName)
 {
-    std::ifstream file(
-        ROOM_FOLDER +
-        roomName +
-        "/room.txt");
-
-    std::string line;
-
-    while (std::getline(file, line))
-    {
-        if (line.find("HOST_IP=") == 0)
-        {
-            return line.substr(8);
-        }
-    }
-
-    return "";
+	std::string roomPath =
+		ROOM_FOLDER + roomName;
+	if (fs::exists(roomPath))
+	{
+		fs::remove_all(roomPath);
+		std::cout
+			<< "[SERVER] Room deleted: "
+			<< roomName
+			<< "\n";
+	}
 }
-
-void DeleteRoom(const std::string& roomName)
-{
-    std::string roomPath =
-        ROOM_FOLDER + roomName;
-
-    if (!fs::exists(roomPath))
-    {
-        std::cout
-            << "[SERVER] Room does not exist.\n";
-
-        return;
-    }
-
-    std::error_code ec;
-
-    uintmax_t removed =
-        fs::remove_all(roomPath, ec);
-
-    if (ec)
-    {
-        std::cout
-            << "[SERVER] Failed to delete room: "
-            << ec.message()
-            << "\n";
-
-        return;
-    }
-
-    std::cout
-        << "[SERVER] Room deleted. Removed "
-        << removed
-        << " files/folders.\n";
-}
-
 void SaveMessage(
     const std::string& roomName,
     const std::string& sender,
@@ -175,6 +201,7 @@ std::string GetClientIP(sockaddr_in& addr)
 }
 
 void HandlePacket(
+    SOCKET clientSocket,
     const std::string& packet,
     const std::string& clientIP)
 {
@@ -184,11 +211,44 @@ void HandlePacket(
 
     std::getline(ss, cmd, '|');
 
-    // =====================
-    // CREATE ROOM
-    // =====================
+    // =========================
+    // LOGIN
+    // =========================
 
-    if (cmd == "CREATE_ROOM")
+    if (cmd == "LOGIN")
+    {
+        std::string username;
+
+        std::getline(ss, username);
+
+        ClientData* client =
+            FindClient(clientSocket);
+
+        if (!client)
+            return;
+
+        username =
+            MakeUniqueUsername(username);
+
+        client->username = username;
+
+        send(
+            clientSocket,
+            ("LOGIN_OK|" + username + "\n").c_str(),
+            (int)(username.size() + 10),
+            0);
+
+        std::cout
+            << "[LOGIN] "
+            << username
+            << "\n";
+    }
+
+    // =========================
+    // CREATE ROOM
+    // =========================
+
+    else if (cmd == "CREATE_ROOM")
     {
         std::string roomName;
 
@@ -206,9 +266,9 @@ void HandlePacket(
         }
     }
 
-    // =====================
+    // =========================
     // DELETE ROOM
-    // =====================
+    // =========================
 
     else if (cmd == "DELETE_ROOM")
     {
@@ -216,59 +276,74 @@ void HandlePacket(
 
         std::getline(ss, roomName);
 
-        if (!RoomExists(roomName))
-            return;
-
-        std::string hostIP =
-            GetRoomHostIP(roomName);
-
-        if (hostIP == clientIP)
+        if (RoomExists(roomName))
         {
-            DeleteRoom(roomName);
+            DeleteRoomFiles(roomName);
 
             Broadcast(
                 "ROOM_DELETED|" +
                 roomName);
         }
-        else
-        {
-            std::cout
-                << "[SERVER] Deletion denied.\n";
-        }
     }
-
-    // =====================
+    // =========================
     // CHAT MESSAGE
-    // =====================
+    // =========================
 
     else if (cmd == "MSG")
     {
         std::string roomName;
 
-        std::string sender;
-
         std::string text;
 
         std::getline(ss, roomName, '|');
 
-        std::getline(ss, sender, '|');
-
         std::getline(ss, text);
+
+        ClientData* client =
+            FindClient(clientSocket);
+
+        if (!client)
+            return;
 
         SaveMessage(
             roomName,
-            sender,
+            client->username,
             text);
 
-        Broadcast(packet);
+        Broadcast(
+            "MSG|" +
+            roomName +
+            "|" +
+            client->username +
+            "|" +
+            text);
 
         std::cout
             << "[" << roomName << "] "
-            << sender
+            << client->username
             << ": "
             << text
             << "\n";
     }
+    else {
+		std::cout
+			<< "[SERVER] Unknown command: "
+			<< cmd
+			<< "\n";
+        std::cout
+            << "[SERVER] List of Commands:\n"
+            << "";
+    }
+}
+
+void DisconectAllClients()
+{
+	std::lock_guard<std::mutex> lock(clientsMutex);
+	for (auto& client : clients)
+	{
+		closesocket(client.socket);
+	}
+	clients.clear();
 }
 
 void ClientThread(
@@ -284,6 +359,8 @@ void ClientThread(
         << "\n";
 
     char buffer[1024];
+
+    std::string pending;
 
     while (g_serverRunning)
     {
@@ -306,32 +383,51 @@ void ClientThread(
             break;
         }
 
-        std::string msg(buffer, bytes);
+        pending +=
+            std::string(buffer, bytes);
 
-        HandlePacket(
-            msg,
-            clientIP);
+        size_t pos;
+
+        while ((pos = pending.find('\n')) != std::string::npos)
+        {
+            std::string packet =
+                pending.substr(0, pos);
+
+            pending.erase(0, pos + 1);
+
+            if (!packet.empty())
+            {
+                HandlePacket(
+                    client,
+                    packet,
+                    clientIP);
+            }
+        }
     }
 }
 
 bool StartServer()
 {
+
     if (g_serverRunning)
-        return false;
+    {
+        std::cout
+			<< "[SERVER] Already running.\n";
+
+		return false;
+    }
 
     EnsureRoomFolder();
 
     g_serverSocket =
         socket(AF_INET, SOCK_STREAM, 0);
 
-    BOOL opt = TRUE;
-
-    setsockopt(
-        g_serverSocket,
-        SOL_SOCKET,
-        SO_REUSEADDR,
-        (char*)&opt,
-        sizeof(opt));
+	if (g_serverSocket == INVALID_SOCKET)
+	{
+		std::cout
+			<< "[SERVER] Failed to create socket.\n";
+		return false;
+	}
 
     sockaddr_in serverAddr{};
 
@@ -340,6 +436,28 @@ bool StartServer()
     serverAddr.sin_port = htons(54000);
 
     serverAddr.sin_addr.s_addr = INADDR_ANY;
+
+	if (bind(g_serverSocket,
+		(sockaddr*)&serverAddr,
+		sizeof(serverAddr)) == SOCKET_ERROR)
+	{
+		std::cout
+			<< "[SERVER] Failed to bind socket:\n"
+			<< WSAGetLastError()
+			<< "\n";
+		closesocket(g_serverSocket);
+		return false;
+	}
+
+	if (listen(g_serverSocket, SOMAXCONN) == SOCKET_ERROR)
+	{
+		std::cout
+			<< "[SERVER] Failed to listen on socket:\n"
+			<< WSAGetLastError()
+			<< "\n";
+		closesocket(g_serverSocket);
+		return false;
+	}
 
     bind(
         g_serverSocket,
@@ -360,32 +478,32 @@ bool StartServer()
 
 void StopServer()
 {
-    g_serverRunning = false;
+	if (!g_serverRunning)
+	{
+		std::cout
+			<< "[SERVER] Not running.\n";
+		return;
+	}
+	g_serverRunning = false;
 
-    closesocket(g_serverSocket);
+	DisconectAllClients();
 
-    for (SOCKET client : clients)
-    {
-        closesocket(client);
-    }
+	shutdown(
+		g_serverSocket,
+		SD_BOTH);
 
-    clients.clear();
+	closesocket(g_serverSocket);
 
-    std::cout
-        << "[SERVER] Closed.\n";
+	g_serverSocket = INVALID_SOCKET;
+
+	std::cout
+		<< "[SERVER] Stopped.\n";
 }
 
 void AcceptLoop()
 {
     while (g_programRunning)
     {
-        if (!g_serverRunning)
-        {
-            Sleep(100);
-
-            continue;
-        }
-
         sockaddr_in clientAddr{};
 
         int size = sizeof(clientAddr);
@@ -399,7 +517,21 @@ void AcceptLoop()
         if (client == INVALID_SOCKET)
             continue;
 
-        clients.push_back(client);
+        ClientData data;
+
+        data.socket = client;
+
+        data.ip =
+            GetClientIP(clientAddr);
+
+        data.uniqueId =
+            g_nextClientId++;
+
+        {
+            std::lock_guard<std::mutex> lock(clientsMutex);
+
+            clients.push_back(data);
+        }
 
         std::cout
             << "[SERVER] Client connected.\n";
@@ -411,68 +543,48 @@ void AcceptLoop()
     }
 }
 
-void ListRooms()
-{
-    std::cout
-        << "==== ROOMS ====\n";
-
-    for (const auto& entry :
-        fs::directory_iterator(ROOM_FOLDER))
-    {
-        std::cout
-            << entry.path().filename().string()
-            << "\n";
-    }
+void ListClients() {
+	std::lock_guard<std::mutex> lock(clientsMutex);
+	std::cout
+		<< "[SERVER] Connected Clients: "
+		<< clients.size()
+		<< "\n";
+	for (const auto& client : clients)
+	{
+		std::cout
+			<< " - "
+			<< client.username
+			<< " ("
+			<< client.ip
+			<< ")\n";
+	}
 }
 
-void CommandLoop()
-{
+void CommandLoop() {
     while (g_programRunning)
     {
         std::string cmd;
-
         std::getline(std::cin, cmd);
-
-        if (cmd == "BOOT")
-        {
-            StartServer();
-        }
-
-        else if (cmd == "CLOSE")
-        {
-            StopServer();
-        }
-
-        else if (cmd == "CLOSEALL")
-        {
+        if (cmd == "BOOT") StartServer();
+        else if (cmd == "CLOSE") StopServer();
+        else if (cmd == "CLOSEALL") {
             StopServer();
 
-            g_programRunning = false;
+			g_programRunning = false;
 
             break;
-        }
-
-        else if (cmd == "LISTROOMS")
-        {
-            ListRooms();
-        }
-
-        else if (cmd.find("CREATEROOM ") == 0)
-        {
-            std::string roomName =
-                cmd.substr(11);
-
-            CreateRoomFiles(
-                roomName,
-                "SERVER");
-        }
-
-        else if (cmd.find("DELETEROOM ") == 0)
-        {
-            std::string roomName =
-                cmd.substr(11);
-
-            DeleteRoom(roomName);
+		}
+		else if (cmd == "LISTALL") ListClients();
+        else {
+            std::cout
+                << "[SERVER] Unknown command: "
+                << cmd
+                << "\n";
+            std::cout
+                << "[SERVER] List of Commands:\n"
+                << "BOOT - Start the server\n"
+                << "CLOSE - Stop the server\n"
+                << "CLOSEALL - Stop the server and exit the program\n";
         }
     }
 }
@@ -490,7 +602,7 @@ int main()
     std::thread(
         AcceptLoop).detach();
 
-    CommandLoop();
+	CommandLoop();
 
     WSACleanup();
 

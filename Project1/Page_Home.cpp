@@ -2,6 +2,9 @@
 
 #include "AppState.hpp"
 
+#include <gdiplus.h>
+#pragma comment(lib, "gdiplus.lib")
+
 void DrawSectionBox(
     HDC hdc,
     RECT rect,
@@ -40,8 +43,6 @@ void DrawHomePage(HDC hdc)
     int contentWidth =
         clientRect.right - contentX - 20;
 
-    // ---- ACCOUNT INFO (TOP RIGHT) ----
-
     std::wstring username =
         L"User: " +
         std::wstring(
@@ -70,7 +71,6 @@ void DrawHomePage(HDC hdc)
         &accountRect,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    // ---- LEFT PANEL ----
 
     RECT leftRect =
     {
@@ -80,7 +80,6 @@ void DrawHomePage(HDC hdc)
         clientRect.bottom - 40
     };
 
-    // ---- RIGHT PANEL ----
 
     RECT rightRect =
     {
@@ -89,8 +88,34 @@ void DrawHomePage(HDC hdc)
         clientRect.right - 20,
         clientRect.bottom - 40
     };
+    RECT rcLeft = leftRect;
+    rcLeft.left += 10;
+    rcLeft.top += 10;
+    rcLeft.right -= 10;
+    rcLeft.bottom -= 10;
 
-    DrawSectionBox(hdc, leftRect, L"Info1");
+    RECT rcRight = rightRect;
+    rcRight.left += 10;
+    rcRight.top += 10;
+    rcRight.right -= 10;
+    rcRight.bottom -= 10;
 
-    DrawSectionBox(hdc, rightRect, L"Info2");
+    DrawText(hdc,
+        L"Welcome to Yellr\nYour all-in-one chat application!\nConnect instantly with everyone on your local network. Our lightweight C++ Win32 application lets you send messages quickly and securely to peers without any setup, no internet required. Simple, fast, and reliable LAN chat for work, gaming, or home networks.\n\n\n\n\n\n\n\n\n\n\n\nSource code of the project can be found on GitHub or by contacting us on platforms such as Discord and etc.",
+        -1, &rcLeft, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+
+    DrawText(hdc,
+        L"Yellr Roadmap:\n\n"
+        L"V 1.1 – Message Enhancements:\n"
+        L"  - Message timestamps\n"
+        L"  - Basic notification for new messages\n"
+        L"\nV 1.3 – File Transfer:\n"
+        L"  - Send small files over LAN\n"
+        L"  - Drag & drop support in the chat window\n"
+        L"\nV 1.4 – Images & Media:\n"
+        L"  - Support for common formats: JPG, PNG, GIF\n"
+        L"\nV 1.5 - Voice Channels:\n"
+        L"  - Peer-to-peer voice chat (LAN only)",
+        -1, &rcRight, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+
 }
